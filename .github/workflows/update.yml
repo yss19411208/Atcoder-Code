@@ -1,0 +1,47 @@
+name: テストと一覧の自動更新
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: テスト
+        run: python tools/run_tests.py
+
+      - name: README とスニペットを生成
+        run: python tools/build.py
+
+      - name: 生成結果が最新か確認（プルリクエスト）
+        if: github.event_name == 'pull_request'
+        run: git diff --exit-code -- README.md .vscode/atcoder.code-snippets || (echo "python tools/build.py を実行してコミットしてください" && exit 1)
+
+      - name: 変更があればコミット
+        if: github.event_name != 'pull_request'
+        run: |
+          if [ -n "$(git status --porcelain -- README.md .vscode/atcoder.code-snippets)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add README.md .vscode/atcoder.code-snippets
+            git commit -m "自動更新: README の一覧と VS Code スニペット"
+            git push
+          else
+            echo "更新なし"
+          fi
